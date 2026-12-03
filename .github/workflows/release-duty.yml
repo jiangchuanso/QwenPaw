@@ -212,6 +212,24 @@ jobs:
               stable: 'Stable',
             }[releaseType] || releaseType;
 
+            const title = `[Release Duty] QwenPaw ${tag} (${typeBadge}) — Installation Verification`;
+            // Forks with Issues disabled return HTTP 410 here too; the create
+            // call below warns and skips that case, so do not fail on lookup.
+            try {
+              for await (const page of github.paginate.iterator(github.rest.issues.listForRepo, {
+                ...context.repo, labels: 'release-duty', state: 'all', per_page: 100,
+              })) {
+                const existing = page.data.find(issue => !issue.pull_request && issue.title === title);
+                if (existing) {
+                  core.info(`Release duty issue already exists: ${existing.html_url}`);
+                  return;
+                }
+              }
+            } catch (err) {
+              if (!(err.status === 410 || /disabled/i.test(err.message || ''))) throw err;
+              core.warning(`Cannot check existing Release Duty issues: ${err.message}. Continuing.`);
+            }
+
             const mention = (platform) => {
               const gh = assignees[platform]?.github;
               return gh ? `@${gh}` : '_TBD_';
@@ -325,7 +343,7 @@ jobs:
               ({ data: issue } = await github.rest.issues.create({
                 owner: context.repo.owner,
                 repo:  context.repo.repo,
-                title: `[Release Duty] QwenPaw ${tag} (${typeBadge}) — Installation Verification`,
+                title,
                 body:  body,
                 labels: ['release-duty', releaseType === 'stable' || releaseType === 'post'
                   ? 'stable'
