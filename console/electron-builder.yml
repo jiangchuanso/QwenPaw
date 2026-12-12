@@ -47,6 +47,10 @@ linux:
   target: [deb]
   category: Utility
   maintainer: QwenPaw
+  # 分尺寸图标目录（相对 buildResources=../scripts/pack/assets）。electron-builder
+  # 把每个 NxN.png 按真实尺寸装进 hicolor/<N>x<N>/apps/，麒麟 V10 的面板、
+  # 开始菜单、任务栏各取不同尺寸；单个 SVG 只进 scalable/，栅格场景会缺图标。
+  icon: icons
   desktop:
     name: QwenPaw
     comment: Personal AI Assistant

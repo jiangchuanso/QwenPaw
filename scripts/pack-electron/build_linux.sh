@@ -92,6 +92,27 @@ node ../scripts/pack-electron/sync-version.mjs
 npx electron-builder --publish never
 cd ..
 
+# Kylin V10 (UKUI) reads different hicolor sizes for panel/menu/taskbar.
+# Refuse to ship a deb that only carries a scalable SVG or a single raster size.
+echo "== Step 5: Verify deb hicolor icon set (Kylin V10) =="
+deb_file="$(find "$DIST" -maxdepth 1 -type f -name '*.deb' -print -quit)"
+if [ -z "$deb_file" ]; then
+  echo "ERROR: no .deb produced by electron-builder" >&2
+  exit 1
+fi
+deb_contents="$(dpkg-deb -c "$deb_file")"
+missing_icons=()
+for size in 16 24 32 48 64 128 256 512; do
+  echo "$deb_contents" | grep -Fq "icons/hicolor/${size}x${size}/apps/" \
+    || missing_icons+=("$size")
+done
+if [ "${#missing_icons[@]}" -gt 0 ]; then
+  echo "ERROR: deb is missing Kylin hicolor icon sizes: ${missing_icons[*]}" >&2
+  echo "$deb_contents" | grep -i 'hicolor' | head -20 >&2 || true
+  exit 1
+fi
+echo "hicolor icon sizes complete: 16 24 32 48 64 128 256 512"
+
 echo ""
 echo "========================================="
 echo "Build Complete!"
