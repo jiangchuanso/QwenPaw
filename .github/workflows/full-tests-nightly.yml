@@ -69,7 +69,11 @@ jobs:
     uses: ./.github/workflows/build-plugins.yml
 
   resolve-plugin-baseline:
-    if: inputs.form != 'release'
+    # Upstream-only: the baseline is the latest published release of
+    # agentscope-ai/QwenPaw. On a fork that release does not exist (or is not
+    # ours), so github.token cannot resolve it and the job fails for reasons
+    # unrelated to the candidate build. Forks skip the whole baseline chain.
+    if: inputs.form != 'release' && github.repository == 'agentscope-ai/QwenPaw'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -100,7 +104,7 @@ jobs:
           printf 'tag=%s\nsha=%s\n' "$tag" "$sha" >> "$GITHUB_OUTPUT"
 
   build-baseline-plugins:
-    if: inputs.form != 'release'
+    if: inputs.form != 'release' && github.repository == 'agentscope-ai/QwenPaw'
     needs: resolve-plugin-baseline
     uses: ./.github/workflows/build-plugins.yml
     with:
@@ -110,7 +114,13 @@ jobs:
 
   preflight-plugin-versions:
     name: Check Plugin Versions Against GitHub Release
-    if: inputs.form != 'release'
+    # Upstream-only: compare-release-archives diffs this checkout against a
+    # baseline rebuilt from the upstream release. A fork can legitimately
+    # carry plugin changes under the same version while upstream's release
+    # lags behind (e.g. a local packaging/icon change), which reports a false
+    # "content changed without a bump". Forks skip the gate; upstream keeps
+    # it fail-closed.
+    if: inputs.form != 'release' && github.repository == 'agentscope-ai/QwenPaw'
     needs: [build-wheel, build-plugins, resolve-plugin-baseline, build-baseline-plugins]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -940,4 +950,12 @@ jobs:
           PREFLIGHT_RESULT: ${{ needs.preflight-plugin-versions.result }}
         run: |
           echo "Plugin version preflight: $PREFLIGHT_RESULT"
+          # The preflight job is upstream-only (guarded by github.repository):
+          # on a fork it is skipped because the upstream-release baseline is
+          # not meaningful there. A skipped preflight must not turn the fork's
+          # nightly red, same as the FORM guards for the release-only jobs.
+          if [ "${{ github.repository }}" != "agentscope-ai/QwenPaw" ]; then
+            echo "Fork: plugin version preflight is skipped by design"
+            exit 0
+          fi
           test "$PREFLIGHT_RESULT" = success

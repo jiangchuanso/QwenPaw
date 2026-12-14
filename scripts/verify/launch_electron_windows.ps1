@@ -17,25 +17,73 @@ Write-Host "Installer exited with code $($proc.ExitCode)"
 if ($proc.ExitCode -ne 0) {
   throw "NSIS installer failed (exit $($proc.ExitCode))"
 }
-# NSIS spawns elevated child + finishes immediately; allow files to settle.
-Start-Sleep -Seconds 5
+# NSIS spawns an elevated child; the outer installer process can exit before
+# all files have settled, so poll below instead of trusting a fixed sleep.
 
-# 2. Locate the installed Electron exe (default productName "QwenPaw").
-$exe = $null
-$candidateRoots = @(
-  (Join-Path $env:LOCALAPPDATA "Programs\QwenPaw"),
-  (Join-Path $env:LOCALAPPDATA "QwenPaw"),
-  (Join-Path $env:ProgramFiles "QwenPaw"),
-  (Join-Path ${env:ProgramFiles(x86)} "QwenPaw")
+# 2. Locate the installed Electron exe. Do not hard-code the install
+#    directory: NSIS can install per-user or per-machine and the directory
+#    name is not guaranteed to match the exe. Discover roots from the NSIS
+#    uninstall registry entries, then fall back to a bounded recursive
+#    search over the usual program locations.
+$uninstallKeys = @(
+  "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+  "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+  "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
 )
-foreach ($root in $candidateRoots) {
-  if (Test-Path $root) {
-    $found = Get-ChildItem -Path $root -Filter "QwenPaw.exe" `
-      -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+function Get-NSISInstallRoots {
+  $roots = @(
+    (Join-Path $env:LOCALAPPDATA "Programs"),
+    $env:ProgramFiles,
+    ${env:ProgramFiles(x86)}
+  )
+  foreach ($key in $uninstallKeys) {
+    $entries = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue |
+      Where-Object { $_.DisplayName -like "*QwenPaw*" }
+    foreach ($entry in $entries) {
+      if ($entry.InstallLocation) { $roots += $entry.InstallLocation }
+      if ($entry.DisplayIcon) {
+        $icon = $entry.DisplayIcon.Trim('"').Trim()
+        if ($icon -match '(?i)\.exe$') { $roots += (Split-Path -Path $icon -Parent) }
+      }
+    }
+  }
+  return @($roots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
+}
+
+$exe = $null
+$searchRoots = @()
+$deadline = (Get-Date).AddSeconds(120)
+while ((Get-Date) -lt $deadline) {
+  $searchRoots = Get-NSISInstallRoots
+  foreach ($root in $searchRoots) {
+    $found = Get-ChildItem -LiteralPath $root -Filter "QwenPaw.exe" -File `
+      -Recurse -Depth 5 -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($found) { $exe = $found.FullName; break }
   }
+  if ($exe) { break }
+  Start-Sleep -Seconds 3
 }
-if (-not $exe) { throw "Electron exe (QwenPaw.exe) not found after NSIS install" }
+if (-not $exe) {
+  Write-Host "::error::Electron exe (QwenPaw.exe) not found after NSIS install"
+  Write-Host "[diagnostic] searched roots:"
+  $searchRoots | ForEach-Object { Write-Host "  $_" }
+  Write-Host "[diagnostic] QwenPaw uninstall entries:"
+  foreach ($key in $uninstallKeys) {
+    Get-ItemProperty -Path $key -ErrorAction SilentlyContinue |
+      Where-Object { $_.DisplayName -like "*QwenPaw*" } |
+      ForEach-Object {
+        Write-Host "  $($_.DisplayName) | InstallLocation=$($_.InstallLocation) | DisplayIcon=$($_.DisplayIcon)"
+      }
+  }
+  Write-Host "[diagnostic] any *QwenPaw*.exe under searched roots:"
+  foreach ($root in $searchRoots) {
+    Get-ChildItem -LiteralPath $root -Filter "*QwenPaw*.exe" -File `
+      -Recurse -Depth 5 -ErrorAction SilentlyContinue |
+      Select-Object -First 20 -ExpandProperty FullName |
+      ForEach-Object { Write-Host "  $_" }
+  }
+  throw "Electron exe (QwenPaw.exe) not found after NSIS install"
+}
 Write-Host "Installed at: $exe"
 
 # 3. Launch headless purely to start the backend.

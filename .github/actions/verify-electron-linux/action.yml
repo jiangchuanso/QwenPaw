@@ -22,6 +22,16 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        # The arm64 .deb build runs in a bare ubuntu:20.04 container where
+        # /usr/bin/python3 has no pip module. Bootstrap it before installing
+        # the verifier requirements; on runners that already have pip this is
+        # a no-op. ensurepip keeps us independent of apt mirror freshness.
+        if ! python3 -m pip --version >/dev/null 2>&1; then
+          if ! python3 -m ensurepip --upgrade >/dev/null 2>&1; then
+            apt-get update -qq
+            apt-get install -y python3-pip
+          fi
+        fi
         python3 -m pip install --upgrade pip
         python3 -m pip install -r scripts/verify/requirements-verify.txt
         python3 -m playwright install chromium --with-deps
