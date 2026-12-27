@@ -13,24 +13,25 @@ if [ -z "$DEB" ]; then
   echo "::error::Electron .deb not found in dist/"
   exit 1
 fi
-echo "[launch_electron_linux] Installing $DEB (resolves runtime deps via apt)..."
+echo "[launch_electron_linux] Installing $DEB runtime deps and unpacking..."
 apt-get update -qq
-# --no-install-recommends is essential: without it apt pulls in a full GNOME
-# desktop (gdm3, gnome-shell, network-manager-gnome, ...) whose postinst
-# scripts fail inside this ubuntu:20.04 container (unshare: Operation not
-# permitted) and make apt exit 1. The .deb Depends already declare every
-# Chromium/Electron runtime library needed to launch headless.
-apt-get install -y --no-install-recommends "./$DEB"
+# Install the .deb's declared Depends explicitly with --no-install-recommends.
+# Letting apt install the .deb directly fails in this ubuntu:20.04 container
+# for two reasons: Recommends pull in a full GNOME desktop, and the package's
+# postinst calls `unshare` (blocked by Docker's default seccomp profile:
+# "Operation not permitted"). Unpacking with dpkg-deb -x skips postinst —
+# chrome-sandbox setup is irrelevant here since Electron runs --no-sandbox.
+apt-get install -y --no-install-recommends \
+  libnss3 libgtk-3-0 libgbm1 libasound2 libnotify4 ca-certificates
+dpkg-deb -x "$DEB" /
 
 # Locate the installed Electron binary (electron-builder deb layout:
-# /opt/<productName>/<executableName>).
-BIN="$(find /opt/QwenPaw -maxdepth 2 -type f -name QwenPaw 2>/dev/null | head -1)"
-if [ -z "$BIN" ]; then
-  # Fallback: ask dpkg where the binary shipped.
-  BIN="$(dpkg -L qwenpaw 2>/dev/null | grep -E '/QwenPaw$' | head -1)"
-fi
+# /opt/<productName>/<executableName>; executableName comes from
+# console/package.json's name "qwenpaw-console", not productName "QwenPaw").
+BIN="$(find /opt/QwenPaw -maxdepth 2 -type f \
+  \( -name qwenpaw-console -o -name QwenPaw \) 2>/dev/null | head -1)"
 if [ -z "$BIN" ] || [ ! -x "$BIN" ]; then
-  echo "::error::Electron binary not found after .deb install"
+  echo "::error::Electron binary (qwenpaw-console) not found after .deb unpack"
   exit 1
 fi
 echo "[launch_electron_linux] Electron binary: $BIN"
