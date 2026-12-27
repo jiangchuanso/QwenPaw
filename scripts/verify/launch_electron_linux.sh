@@ -36,8 +36,11 @@ if [ -z "$BIN" ] || [ ! -x "$BIN" ]; then
 fi
 echo "[launch_electron_linux] Electron binary: $BIN"
 
-"$BIN" --headless --no-sandbox --ozone-platform=headless --disable-gpu &
-echo "[launch_electron_linux] launched pid=$!"
+ELECTRON_LOG="/tmp/qwenpaw-electron-launch.log"
+ELECTRON_ENABLE_LOGGING=1 \
+  "$BIN" --headless --no-sandbox --ozone-platform=headless --disable-gpu \
+  2>&1 | tee "$ELECTRON_LOG" &
+echo "[launch_electron_linux] launched pid=$! (log: $ELECTRON_LOG)"
 
 # Wait for the sidecar to write the port file and respond.
 PORT_FILE="$HOME/.qwenpaw/desktop_port"
@@ -55,6 +58,14 @@ for i in $(seq 1 90); do
     echo "[debug] PORT_FILE=$PORT_FILE exists=$([ -f "$PORT_FILE" ] && echo yes || echo no)"
     echo "[debug] desktop.log tail (if exists):"
     tail -50 "$HOME/.qwenpaw/desktop.log" 2>/dev/null || echo "  (no desktop.log)"
+    echo "[debug] backend executable:"
+    ls -l /opt/QwenPaw/resources/binaries/qwenpaw-backend/qwenpaw-backend 2>&1 || true
+    echo "[debug] .qwenpaw tree:"
+    find "$HOME/.qwenpaw" -maxdepth 2 -ls 2>/dev/null | head -40 || true
+    echo "[debug] qwenpaw-related processes:"
+    ps -ef 2>/dev/null | grep -Ei 'qwenpaw|electron' | grep -v grep || true
+    echo "[debug] electron log tail:"
+    tail -80 "$ELECTRON_LOG" 2>/dev/null || true
     exit 1
   fi
   sleep 2
