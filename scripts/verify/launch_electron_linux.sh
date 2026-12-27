@@ -22,7 +22,7 @@ apt-get update -qq
 # "Operation not permitted"). Unpacking with dpkg-deb -x skips postinst —
 # chrome-sandbox setup is irrelevant here since Electron runs --no-sandbox.
 apt-get install -y --no-install-recommends \
-  libnss3 libgtk-3-0 libgbm1 libasound2 libnotify4 ca-certificates
+  libnss3 libgtk-3-0 libgbm1 libasound2 libnotify4 ca-certificates xvfb
 dpkg-deb -x "$DEB" /
 
 # Locate the installed Electron binary (electron-builder deb layout:
@@ -36,9 +36,14 @@ if [ -z "$BIN" ] || [ ! -x "$BIN" ]; then
 fi
 echo "[launch_electron_linux] Electron binary: $BIN"
 
+# Electron on Linux requires a display driver even when the window is never
+# inspected (the verifier drives its own headless Chromium over HTTP). Ozone
+# headless reached app.whenReady() but never created the BrowserWindow/backend
+# sidecar; Xvfb gives Electron a real X11 display as recommended for headless CI.
 ELECTRON_LOG="/tmp/qwenpaw-electron-launch.log"
-ELECTRON_ENABLE_LOGGING=1 \
-  "$BIN" --headless --no-sandbox --ozone-platform=headless --disable-gpu \
+xvfb-run -a -s "-screen 0 1280x800x24" \
+  env ELECTRON_ENABLE_LOGGING=1 \
+  "$BIN" --no-sandbox --disable-gpu \
   2>&1 | tee "$ELECTRON_LOG" &
 echo "[launch_electron_linux] launched pid=$! (log: $ELECTRON_LOG)"
 

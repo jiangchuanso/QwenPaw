@@ -56,6 +56,8 @@ jobs:
     timeout-minutes: 120
     env:
       DEBIAN_FRONTEND: noninteractive
+      # console/dist Vite build needs more than V8's default ~4GB heap on arm64.
+      NODE_OPTIONS: "--max-old-space-size=8192"
       # Pin the CPython X.Y staged for the backend: the container's own python3
       # (3.8 on focal) is only the bootstrap for the staging script, so the
       # version to download must not be derived from it.
