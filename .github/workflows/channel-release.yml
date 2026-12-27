@@ -24,7 +24,36 @@ env:
   OSS_BUCKET: ${{ vars.OSS_BUCKET || 'qwenpaw-download' }}
 
 jobs:
+  # Fork guard: a job-level `if` cannot read the secrets context, so check
+  # OSS credentials in a step and gate the publish job on its output. Forks
+  # without OSS_ENDPOINT get an explicit skipped job instead of failing at
+  # OSSStore() with `can only concatenate str (not "NoneType") to str`.
+  oss-secrets:
+    name: Check OSS secrets
+    runs-on: ubuntu-latest
+    outputs:
+      has-secrets: ${{ steps.check.outputs.has-secrets }}
+    steps:
+      - name: Check OSS secrets
+        id: check
+        env:
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+        run: |
+          if [ -n "$OSS_ENDPOINT" ]; then
+            echo "has-secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-secrets=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::OSS secrets are not configured; skipping the channel plugin publish job."
+          fi
+
   publish:
+    needs: [oss-secrets]
+    # On forks without OSS secrets, push-triggered publishing is skipped; a
+    # manual dry_run still runs offline (check_plugin_versions.py treats
+    # dry_run without access keys as offline and never constructs OSSStore).
+    if: |
+      needs.oss-secrets.outputs.has-secrets == 'true' ||
+      (github.event_name == 'workflow_dispatch' && inputs.dry_run == true)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -15,7 +15,12 @@ if [ -z "$DEB" ]; then
 fi
 echo "[launch_electron_linux] Installing $DEB (resolves runtime deps via apt)..."
 apt-get update -qq
-apt-get install -y "./$DEB"
+# --no-install-recommends is essential: without it apt pulls in a full GNOME
+# desktop (gdm3, gnome-shell, network-manager-gnome, ...) whose postinst
+# scripts fail inside this ubuntu:20.04 container (unshare: Operation not
+# permitted) and make apt exit 1. The .deb Depends already declare every
+# Chromium/Electron runtime library needed to launch headless.
+apt-get install -y --no-install-recommends "./$DEB"
 
 # Locate the installed Electron binary (electron-builder deb layout:
 # /opt/<productName>/<executableName>).
