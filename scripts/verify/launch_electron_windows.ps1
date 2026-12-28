@@ -10,12 +10,21 @@ $ErrorActionPreference = "Stop"
 # 1. Silent NSIS install (matches a real user install: /S = silent).
 $installer = Get-ChildItem dist/QwenPaw-*-win-*.exe | Select-Object -First 1
 if (-not $installer) { throw "Electron NSIS installer not found in dist/" }
-Write-Host "Installing $($installer.Name) silently..."
-$proc = Start-Process -FilePath $installer.FullName -ArgumentList "/S" `
-  -Wait -PassThru -NoNewWindow
-Write-Host "Installer exited with code $($proc.ExitCode)"
-if ($proc.ExitCode -ne 0) {
-  throw "NSIS installer failed (exit $($proc.ExitCode))"
+# NSIS can occasionally crash with 0xC0000005 on a busy runner before writing
+# any files; retry a bounded number of times before giving up.
+$installed = $false
+$lastExitCode = $null
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+  Write-Host "Installing $($installer.Name) silently (attempt $attempt/3)..."
+  $proc = Start-Process -FilePath $installer.FullName -ArgumentList "/S" `
+    -Wait -PassThru -NoNewWindow
+  $lastExitCode = $proc.ExitCode
+  Write-Host "Installer exited with code $lastExitCode"
+  if ($lastExitCode -eq 0) { $installed = $true; break }
+  Start-Sleep -Seconds 5
+}
+if (-not $installed) {
+  throw "NSIS installer failed after 3 attempts (last exit $lastExitCode)"
 }
 # NSIS spawns an elevated child; the outer installer process can exit before
 # all files have settled, so poll below instead of trusting a fixed sleep.
