@@ -159,6 +159,13 @@ jobs:
   unit-tests:
     name: Unit Tests - py${{ matrix.python-version }} - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    env:
+      # Windows defaults Python's locale encoding to cp1252, which turns UTF-8
+      # plugin/storage payloads into mojibake (e.g. ⟦GREEN⟧ -> â¦GREENâ§) and
+      # raises UnicodeDecodeError('charmap') in subprocess round-trips. UTF-8
+      # mode aligns Windows with the Linux/macOS CI locale.
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
     strategy:
       fail-fast: false
       matrix:
@@ -372,6 +379,10 @@ jobs:
   integrated-tests:
     name: Integrated Tests - py${{ matrix.python-version }} - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    env:
+      # Same Windows UTF-8 locale normalization as unit-tests (see above).
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
     strategy:
       fail-fast: false
       matrix:
